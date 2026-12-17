@@ -1,0 +1,17 @@
+# Build output
+/target/
+
+# Archives and generated context dumps
+*.zip
+packed-context.xml
+context*.xml
+
+# Local environment / secrets
+.env
+.env.*
+
+# OS junk
+.DS_Store
+Thumbs.db
+
+# Cargo.lock is intentionally tracked for reproducible CLI builds.

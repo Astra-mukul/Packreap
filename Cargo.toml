@@ -1,0 +1,31 @@
+[package]
+name = "packreap"
+version = "0.1.0"
+edition = "2021"
+description = "Ultra-fast, low-memory pure-Rust CLI for packing secret-redacted AI context and safely cleaning build artifacts."
+
+[dependencies]
+anyhow = "1.0"
+arboard = "3.4"
+clap = { version = "4.6", features = ["derive"] }
+humansize = "2.1"
+ignore = "0.4"
+rayon = "1.10"
+regex-lite = "0.1"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+trash = "5.2"
+
+[dev-dependencies]
+tempfile = "3.14"
+
+[profile.dev]
+opt-level = 1
+debug = 0
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
