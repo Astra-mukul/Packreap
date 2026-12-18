@@ -7,6 +7,19 @@
 
 Everything is written in Rust, runs locally, and is designed to stay usable on low-RAM Windows machines (for example, 4 GB RAM) as well as Linux and macOS.
 
+## Download
+
+Prebuilt Windows x86_64 binaries are attached to the [latest GitHub release](https://github.com/Astra-mukul/Packreap/releases/latest):
+
+| Download | Description |
+| --- | --- |
+| [packreap.exe](https://github.com/Astra-mukul/Packreap/releases/latest/download/packreap.exe) | Standalone CLI |
+| [packreap-gui.exe](https://github.com/Astra-mukul/Packreap/releases/latest/download/packreap-gui.exe) | Native desktop app |
+| [packreap-v0.2.0-windows-x86_64.zip](https://github.com/Astra-mukul/Packreap/releases/download/v0.2.0/packreap-v0.2.0-windows-x86_64.zip) | CLI + GUI + README + LICENSE |
+| [SHA256SUMS.txt](https://github.com/Astra-mukul/Packreap/releases/download/v0.2.0/SHA256SUMS.txt) | SHA-256 checksums |
+
+Linux and macOS CLI archives are also available on the release page.
+
 ## Why `Packreap`?
 
 **Compared with uploading a raw `.zip` of a repository:**
