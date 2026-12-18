@@ -3,7 +3,9 @@ use std::fmt::Write as _;
 
 use clap::ValueEnum;
 
-#[derive(Clone, Copy, Debug, ValueEnum)]
+use crate::scanner::source::ScanStats;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum OutputFormat {
     Xml,
     Markdown,
@@ -27,6 +29,7 @@ pub struct PackResult {
     pub skeleton_count: usize,
     pub dropped_count: usize,
     pub input_files: usize,
+    pub scan_stats: ScanStats,
 }
 
 #[derive(Default)]

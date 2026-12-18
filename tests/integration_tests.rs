@@ -1,8 +1,9 @@
 use std::fs;
 use std::path::Path;
+use std::process::Command;
 
 use packreap::cleaner::{self, CleanOptions};
-use packreap::compressor::{self, formatter::OutputFormat};
+use packreap::compressor::{self, formatter::OutputFormat, PackOptions};
 use packreap::scanner::{artifacts, source};
 use packreap::security::redact::Redactor;
 use tempfile::tempdir;
@@ -263,6 +264,7 @@ fn test_dry_run_clean_does_not_delete() {
         min_age_days: None,
         dry_run: true,
         permanent: false,
+        exclude_dirs: Vec::new(),
     };
     let result = cleaner::execute_clean(root, &opts);
 
@@ -284,6 +286,7 @@ fn test_permanent_clean_removes_artifact() {
         min_age_days: None,
         dry_run: false,
         permanent: true,
+        exclude_dirs: Vec::new(),
     };
     let result = cleaner::execute_clean(root, &opts);
     assert!(!root.join("node_modules").exists());
@@ -327,4 +330,189 @@ fn test_skeleton_flag_does_not_mark_unchanged_files() {
     assert!(!result.files[0].is_skeleton);
     assert_eq!(result.files[0].content, content);
     assert_eq!(result.skeleton_count, 0);
+}
+
+#[test]
+fn test_pack_auto_excludes_out_file() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    fs::write(root.join("main.rs"), "fn main() {}\n").unwrap();
+    let out = root.join("packed-context.xml");
+    fs::write(&out, "old generated context that must not be packed\n").unwrap();
+
+    let output = Command::new(env!("CARGO_BIN_EXE_packreap"))
+        .arg("pack")
+        .arg(root)
+        .arg("--out")
+        .arg(&out)
+        .arg("--no-clipboard")
+        .output()
+        .expect("run packreap binary");
+
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let packed = fs::read_to_string(&out).unwrap();
+    assert!(packed.contains("main.rs"), "source file should be packed");
+    assert!(
+        !packed.contains("packed-context.xml"),
+        "--out file must be excluded from its own packed context"
+    );
+    assert!(!packed.contains("old generated context"));
+}
+
+#[test]
+fn test_pack_include_and_exclude_globs() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::create_dir_all(root.join("src/nested")).unwrap();
+    fs::create_dir_all(root.join("docs")).unwrap();
+    fs::write(root.join("README.md"), "# Demo\n").unwrap();
+    fs::write(root.join("src/keep.rs"), "pub fn keep() {}\n").unwrap();
+    fs::write(root.join("src/nested/deep.rs"), "pub fn deep() {}\n").unwrap();
+    fs::write(root.join("src/skip.rs"), "pub fn skip() {}\n").unwrap();
+    fs::write(root.join("docs/notes.md"), "# Notes\n").unwrap();
+
+    let opts = PackOptions {
+        include: vec!["src/**/*.rs".to_string(), "README.md".to_string()],
+        exclude: vec!["**/skip.rs".to_string()],
+        ..PackOptions::default()
+    };
+    let result = compressor::pack_with_options(root, &opts).expect("pack with globs");
+    let paths: Vec<&str> = result.files.iter().map(|f| f.path.as_str()).collect();
+
+    assert!(paths.contains(&"src/keep.rs"));
+    assert!(paths.contains(&"src/nested/deep.rs"));
+    assert!(paths.contains(&"README.md"));
+    assert!(!paths.contains(&"src/skip.rs"), "exclude glob must win");
+    assert!(
+        !paths.contains(&"docs/notes.md"),
+        "non-included file skipped"
+    );
+    assert!(result.scan_stats.skipped_excluded >= 2);
+}
+
+#[test]
+fn test_pack_max_file_size_filters_oversized_files() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    fs::write(root.join("small.txt"), "small file\n").unwrap();
+    fs::write(root.join("large.txt"), "x".repeat(2048)).unwrap();
+
+    let opts = PackOptions {
+        max_file_bytes: 512,
+        ..PackOptions::default()
+    };
+    let result = compressor::pack_with_options(root, &opts).expect("pack with size cap");
+    let paths: Vec<&str> = result.files.iter().map(|f| f.path.as_str()).collect();
+
+    assert!(paths.contains(&"small.txt"));
+    assert!(!paths.contains(&"large.txt"));
+    assert_eq!(result.scan_stats.skipped_oversized, 1);
+}
+
+#[test]
+fn test_clean_exclude_dir_protects_artifacts() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    fs::write(root.join("package.json"), b"{}").unwrap();
+    fs::create_dir_all(root.join("node_modules/dep")).unwrap();
+    fs::write(root.join("node_modules/dep/index.js"), b"1234").unwrap();
+    fs::create_dir_all(root.join("dist")).unwrap();
+    fs::write(root.join("dist/bundle.js"), b"12345678").unwrap();
+    fs::create_dir_all(root.join("__pycache__")).unwrap();
+    fs::write(root.join("__pycache__/mod.pyc"), b"12").unwrap();
+
+    let opts = CleanOptions {
+        dry_run: true,
+        exclude_dirs: vec!["**/dist".to_string(), "node_*".to_string()],
+        ..CleanOptions::default()
+    };
+    let result = cleaner::execute_clean(root, &opts);
+
+    assert_eq!(result.artifacts.len(), 1);
+    assert_eq!(result.artifacts[0].kind, "__pycache__");
+    assert!(result.errors.is_empty());
+}
+
+#[test]
+fn test_clean_sorts_artifacts_largest_first() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    fs::write(root.join("package.json"), b"{}").unwrap();
+    fs::create_dir_all(root.join("node_modules/dep")).unwrap();
+    fs::write(root.join("node_modules/dep/index.js"), b"1234").unwrap();
+    fs::create_dir_all(root.join("dist")).unwrap();
+    fs::write(root.join("dist/bundle.js"), vec![b'x'; 5000]).unwrap();
+    fs::create_dir_all(root.join("__pycache__")).unwrap();
+    fs::write(root.join("__pycache__/mod.pyc"), vec![b'y'; 1000]).unwrap();
+
+    let opts = CleanOptions {
+        dry_run: true,
+        ..CleanOptions::default()
+    };
+    let result = cleaner::execute_clean(root, &opts);
+
+    assert_eq!(result.artifacts.len(), 3);
+    assert_eq!(result.artifacts[0].kind, "dist");
+    assert!(
+        result
+            .artifacts
+            .windows(2)
+            .all(|pair| pair[0].size_bytes >= pair[1].size_bytes),
+        "artifacts must be ordered largest first: {:?}",
+        result
+            .artifacts
+            .iter()
+            .map(|a| (&a.kind, a.size_bytes))
+            .collect::<Vec<_>>()
+    );
+    assert!(result.artifacts.iter().all(|a| a.status == "would_delete"));
+}
+
+#[test]
+fn test_redactor_once_lock_is_consistent() {
+    let input = "OPENAI=sk-abcdefghijklmnopqrstuvwxyz012345\n\
+                 key=AKIAIOSFODNN7EXAMPLE\n\
+                 normal line\n";
+    let baseline = Redactor::new().redact(input);
+    assert!(baseline.count >= 2);
+    let expected_text = baseline.text;
+    let expected_count = baseline.count;
+    let expected_types = baseline.types;
+
+    let handles: Vec<_> = (0..8)
+        .map(|_| {
+            std::thread::spawn(move || {
+                let out = Redactor::new().redact(input);
+                (out.text, out.count, out.types)
+            })
+        })
+        .collect();
+
+    for handle in handles {
+        let (text, count, types) = handle.join().expect("redactor thread");
+        assert_eq!(text, expected_text);
+        assert_eq!(count, expected_count);
+        assert_eq!(types, expected_types);
+        assert!(!text.contains("sk-abcdefghijklmnopqrstuvwxyz012345"));
+        assert!(!text.contains("AKIAIOSFODNN7EXAMPLE"));
+    }
+
+    // Zero-match fast path preserves the input exactly and keeps the
+    // allocation when the caller transfers ownership.
+    let clean = Redactor::new().redact("nothing sensitive here\n");
+    assert_eq!(clean.text, "nothing sensitive here\n");
+    assert_eq!(clean.count, 0);
+    assert!(clean.types.is_empty());
+
+    let owned = String::from("still nothing sensitive\n");
+    let original_ptr = owned.as_ptr();
+    let clean_owned = Redactor::new().redact_owned(owned);
+    assert_eq!(clean_owned.text, "still nothing sensitive\n");
+    assert_eq!(clean_owned.text.as_ptr(), original_ptr);
+    assert_eq!(clean_owned.count, 0);
 }

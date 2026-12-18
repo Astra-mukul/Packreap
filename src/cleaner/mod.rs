@@ -1,3 +1,4 @@
+use std::cmp::Reverse;
 use std::path::Path;
 use std::time::SystemTime;
 
@@ -6,11 +7,13 @@ use serde::Serialize;
 
 use crate::scanner::artifacts;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct CleanOptions {
     pub min_age_days: Option<u64>,
     pub dry_run: bool,
     pub permanent: bool,
+    /// Artifact directory names or globs that must not be touched.
+    pub exclude_dirs: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -31,10 +34,20 @@ pub struct CleanResult {
 }
 
 pub fn execute_clean(root: &Path, opts: &CleanOptions) -> CleanResult {
-    let found = artifacts::scan_artifacts(root);
+    let found = match artifacts::scan_artifacts_with_excludes(root, &opts.exclude_dirs) {
+        Ok(found) => found,
+        Err(e) => {
+            return CleanResult {
+                total_freed_bytes: 0,
+                total_freed_human: format_size(0u64, DECIMAL),
+                artifacts: Vec::new(),
+                errors: vec![format!("{e:#}")],
+            };
+        }
+    };
 
     let now = SystemTime::now();
-    let filtered: Vec<_> = found
+    let mut filtered: Vec<_> = found
         .into_iter()
         .filter(|a| match opts.min_age_days {
             Some(days) => match now.duration_since(a.latest_mtime) {
@@ -45,19 +58,23 @@ pub fn execute_clean(root: &Path, opts: &CleanOptions) -> CleanResult {
         })
         .collect();
 
+    // Reclaim the biggest wins first and surface them at the top of reports.
+    filtered.sort_by_key(|a| Reverse(a.size_bytes));
+
     let mut total_freed = 0u64;
     let mut cleaned: Vec<CleanedArtifact> = Vec::new();
     let mut errors: Vec<String> = Vec::new();
 
     for artifact in &filtered {
-        total_freed = total_freed.saturating_add(artifact.size_bytes);
+        let size_human = format_size(artifact.size_bytes, DECIMAL);
 
         if opts.dry_run {
+            total_freed = total_freed.saturating_add(artifact.size_bytes);
             cleaned.push(CleanedArtifact {
-                path: artifact.path.display().to_string(),
+                path: crate::paths::display_path(&artifact.path),
                 kind: artifact.kind.to_string(),
                 size_bytes: artifact.size_bytes,
-                size_human: format_size(artifact.size_bytes, DECIMAL),
+                size_human,
                 status: "would_delete".to_string(),
             });
             continue;
@@ -70,14 +87,24 @@ pub fn execute_clean(root: &Path, opts: &CleanOptions) -> CleanResult {
         };
 
         match result {
-            Ok(()) => cleaned.push(CleanedArtifact {
-                path: artifact.path.display().to_string(),
-                kind: artifact.kind.to_string(),
-                size_bytes: artifact.size_bytes,
-                size_human: format_size(artifact.size_bytes, DECIMAL),
-                status: "deleted".to_string(),
-            }),
-            Err(e) => errors.push(format!("{}: {}", artifact.path.display(), e)),
+            Ok(()) => {
+                total_freed = total_freed.saturating_add(artifact.size_bytes);
+                cleaned.push(CleanedArtifact {
+                    path: crate::paths::display_path(&artifact.path),
+                    kind: artifact.kind.to_string(),
+                    size_bytes: artifact.size_bytes,
+                    size_human,
+                    status: "deleted".to_string(),
+                });
+            }
+            Err(e) => {
+                // Locked or in-use files must not abort the remaining cleanup.
+                errors.push(format!(
+                    "{}: {}",
+                    crate::paths::display_path(&artifact.path),
+                    e
+                ));
+            }
         }
     }
 

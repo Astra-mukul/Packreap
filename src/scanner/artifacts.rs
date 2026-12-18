@@ -2,9 +2,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use anyhow::Result;
 use ignore::WalkBuilder;
 use rayon::prelude::*;
 
+use crate::scanner::filter::{relative_slash_path, GlobMatcher};
 use crate::scanner::source::{verify_artifact_identity, ARTIFACT_NAMES};
 
 #[derive(Debug, Clone)]
@@ -17,23 +19,26 @@ pub struct ArtifactMatch {
 
 fn artifact_kind(path: &Path) -> Option<&'static str> {
     let name = path.file_name()?.to_str()?;
-    if ARTIFACT_NAMES.contains(&name) {
-        // Return the canonical slice element so 'static lifetime is preserved.
-        for k in ARTIFACT_NAMES {
-            if *k == name {
-                return Some(k);
-            }
-        }
-    }
-    None
+    ARTIFACT_NAMES.iter().find(|k| **k == name).copied()
 }
 
 /// Scan `root` for build artifacts, verifying project context, and compute
 /// recursive byte sizes + newest mtime in parallel.
 pub fn scan_artifacts(root: &Path) -> Vec<ArtifactMatch> {
+    scan_artifacts_with_excludes(root, &[]).unwrap_or_default()
+}
+
+/// Scan artifacts while protecting directories that match any of the
+/// repeatable `--exclude-dir` names or globs. Invalid globs are reported.
+pub fn scan_artifacts_with_excludes(
+    root: &Path,
+    exclude_dirs: &[String],
+) -> Result<Vec<ArtifactMatch>> {
+    let exclude = Arc::new(GlobMatcher::new(exclude_dirs)?);
     let matches: Arc<Mutex<Vec<(PathBuf, &'static str)>>> = Arc::new(Mutex::new(Vec::new()));
     let matches_for_filter = Arc::clone(&matches);
     let root_buf = root.to_path_buf();
+    let root_for_filter = root_buf.clone();
 
     let mut builder = WalkBuilder::new(root);
     builder
@@ -51,21 +56,30 @@ pub fn scan_artifacts(root: &Path) -> Vec<ArtifactMatch> {
             if !is_dir {
                 return true;
             }
-            if entry.path() == root_buf {
+            if entry.path() == root_for_filter {
                 return true;
             }
             let kind = match artifact_kind(entry.path()) {
                 Some(k) => k,
                 None => return true,
             };
-            if verify_artifact_identity(entry.path(), kind) {
-                matches_for_filter
-                    .lock()
-                    .expect("artifact collector poisoned")
-                    .push((entry.path().to_path_buf(), kind));
-                return false; // prune descent
+            if !verify_artifact_identity(entry.path(), kind) {
+                return true;
             }
-            true
+
+            if let Some(matcher) = exclude.as_ref().as_ref() {
+                let rel = relative_slash_path(entry.path(), &root_for_filter);
+                let name = entry.file_name().to_string_lossy();
+                if matcher.is_match(&rel, &name) {
+                    return false;
+                }
+            }
+
+            matches_for_filter
+                .lock()
+                .expect("artifact collector poisoned")
+                .push((entry.path().to_path_buf(), kind));
+            false // prune descent
         });
 
     let walker = builder.build_parallel();
@@ -76,7 +90,7 @@ pub fn scan_artifacts(root: &Path) -> Vec<ArtifactMatch> {
         std::mem::take(&mut *guard)
     };
 
-    collected
+    Ok(collected
         .into_par_iter()
         .map(|(path, kind)| {
             let (size_bytes, latest_mtime) = compute_dir_stats(&path);
@@ -87,7 +101,7 @@ pub fn scan_artifacts(root: &Path) -> Vec<ArtifactMatch> {
                 latest_mtime,
             }
         })
-        .collect()
+        .collect())
 }
 
 /// Recursively sum file sizes and find the newest mtime under `root`.
