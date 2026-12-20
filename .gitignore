@@ -1,6 +1,9 @@
 # Build output
 /target/
 
+# Local code-graph database and cache
+.packreap/
+
 # Archives and generated context dumps
 *.zip
 packed-context.xml

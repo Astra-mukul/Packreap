@@ -1,0 +1,87 @@
+name: Packreap
+description: Audit secrets and artifacts, pack AI context, clean build artifacts, or query the local code graph with Packreap.
+author: Astra-mukul
+branding:
+  icon: package
+  color: blue
+inputs:
+  command:
+    description: "Packreap command to run: check, pack, clean, or graph."
+    required: false
+    default: check
+  path:
+    description: "Repository path passed to the command."
+    required: false
+    default: "."
+  args:
+    description: "Additional arguments passed to Packreap (for example --fail-on-secrets --json)."
+    required: false
+    default: ""
+  version:
+    description: "Packreap release tag to download and run."
+    required: false
+    default: "v0.3.0"
+runs:
+  using: composite
+  steps:
+    - name: Install Packreap (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      env:
+        PACKREAP_VERSION: ${{ inputs.version }}
+      run: |
+        $version = $env:PACKREAP_VERSION
+        $url = "https://github.com/Astra-mukul/Packreap/releases/download/$version/packreap.exe"
+        $binDir = Join-Path $env:RUNNER_TEMP "packreap-bin"
+        New-Item -ItemType Directory -Force -Path $binDir | Out-Null
+        $dest = Join-Path $binDir "packreap.exe"
+        Invoke-WebRequest -Uri $url -OutFile $dest -UseBasicParsing
+        Add-Content -Path $env:GITHUB_PATH -Value $binDir
+    - name: Install Packreap (Linux)
+      if: runner.os == 'Linux'
+      shell: bash
+      env:
+        PACKREAP_VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        url="https://github.com/Astra-mukul/Packreap/releases/download/${PACKREAP_VERSION}/packreap-linux-x86_64"
+        bin_dir="${RUNNER_TEMP}/packreap-bin"
+        mkdir -p "${bin_dir}"
+        curl -fsSL "$url" -o "${bin_dir}/packreap"
+        chmod +x "${bin_dir}/packreap"
+        echo "${bin_dir}" >> "$GITHUB_PATH"
+    - name: Install Packreap (macOS)
+      if: runner.os == 'macOS'
+      shell: bash
+      env:
+        PACKREAP_VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        url="https://github.com/Astra-mukul/Packreap/releases/download/${PACKREAP_VERSION}/packreap-macos"
+        bin_dir="${RUNNER_TEMP}/packreap-bin"
+        mkdir -p "${bin_dir}"
+        curl -fsSL "$url" -o "${bin_dir}/packreap"
+        chmod +x "${bin_dir}/packreap"
+        echo "${bin_dir}" >> "$GITHUB_PATH"
+    - name: Run command
+      shell: bash
+      env:
+        PACKREAP_COMMAND: ${{ inputs.command }}
+        PACKREAP_PATH: ${{ inputs.path }}
+        PACKREAP_ARGS: ${{ inputs.args }}
+      run: |
+        set -euo pipefail
+        cmd="${PACKREAP_COMMAND}"
+        target="${PACKREAP_PATH}"
+        extra="${PACKREAP_ARGS}"
+        if [ "$cmd" = "graph" ]; then
+          if [ -z "$extra" ]; then
+            extra="status"
+          fi
+          packreap graph --root "$target" $extra
+        elif [ "$cmd" = "mcp" ]; then
+          echo "The mcp command is an interactive stdio server and is not intended for CI steps." >&2
+          exit 2
+        else
+          packreap "$cmd" "$target" $extra
+        fi

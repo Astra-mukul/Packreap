@@ -158,7 +158,7 @@ pub fn scan_source_with_options(root: &Path, opts: &ScanOptions) -> Result<Sourc
     let root_for_filter = root_buf.clone();
     let mut builder = WalkBuilder::new(root);
     builder.standard_filters(true).filter_entry(move |entry| {
-        if entry.file_name() == std::ffi::OsStr::new(".git") {
+        if matches!(entry.file_name().to_str(), Some(".git" | ".packreap")) {
             return false;
         }
         let is_dir = entry.file_type().map(|t| t.is_dir()).unwrap_or(false);

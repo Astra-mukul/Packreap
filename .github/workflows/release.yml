@@ -17,11 +17,11 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            artifact: packreap-linux-x86_64
+            artifact: linux-x86_64
           - os: windows-latest
-            artifact: packreap-windows-x86_64
+            artifact: windows-x86_64
           - os: macos-latest
-            artifact: packreap-macos
+            artifact: macos
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -41,29 +41,53 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-release-cargo-
 
-      - name: Build release binary
-        run: cargo build --release --locked
+      - name: Build release CLI
+        run: cargo build --release --locked -j 2 -p packreap --bin packreap
 
-      - name: Package (Unix)
-        if: runner.os != 'Windows'
+      - name: Build release GUI (Windows)
+        if: runner.os == 'Windows'
+        run: cargo build --release --locked -j 2 -p packreap --features gui --bin packreap-gui
+
+      - name: Package (Linux)
+        if: runner.os == 'Linux'
         shell: bash
         run: |
+          set -euo pipefail
           mkdir -p dist
-          tar -czf "dist/${GITHUB_REF_NAME}-${{ matrix.artifact }}.tar.gz" \
+          tar -czf "dist/packreap-${GITHUB_REF_NAME}-${{ matrix.artifact }}.tar.gz" \
             -C target/release packreap
+          cp target/release/packreap "dist/packreap-${{ matrix.artifact }}"
+
+      - name: Package (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          tar -czf "dist/packreap-${GITHUB_REF_NAME}-${{ matrix.artifact }}.tar.gz" \
+            -C target/release packreap
+          cp target/release/packreap "dist/packreap-${{ matrix.artifact }}"
 
       - name: Package (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Compress-Archive -Path target/release/packreap.exe `
-            -DestinationPath "dist/${{ github.ref_name }}-${{ matrix.artifact }}.zip"
+          Copy-Item target/release/packreap.exe dist/packreap.exe
+          Copy-Item target/release/packreap-gui.exe dist/packreap-gui.exe
+          $bundle = Join-Path $env:RUNNER_TEMP "packreap-bundle"
+          New-Item -ItemType Directory -Force -Path $bundle | Out-Null
+          Copy-Item target/release/packreap.exe $bundle
+          Copy-Item target/release/packreap-gui.exe $bundle
+          Copy-Item README.md $bundle
+          Copy-Item LICENSE $bundle
+          Compress-Archive -Path (Join-Path $bundle "*") `
+            -DestinationPath "dist/packreap-${{ github.ref_name }}-windows-x86_64.zip"
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact }}
+          name: packreap-${{ matrix.artifact }}
           path: dist/*
           if-no-files-found: error
 
@@ -77,6 +101,13 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+
+      - name: Generate checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum * > SHA256SUMS.txt
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2

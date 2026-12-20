@@ -1,0 +1,24 @@
+[package]
+name = "packreap-graph-mcp"
+description = "Model Context Protocol stdio bridge for the Packreap Graph engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+name = "packreap_graph_mcp"
+path = "src/lib.rs"
+
+[dependencies]
+packreap-graph-core.workspace = true
+packreap-graph-daemon.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

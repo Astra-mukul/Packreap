@@ -316,6 +316,7 @@ pub fn chip(ui: &mut Ui, text: &str, fg: Color32, bg: Color32) -> Response {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Tone {
     Success,
+    Warn,
     Error,
 }
 
@@ -323,6 +324,7 @@ impl Tone {
     fn colors(self) -> (Color32, Color32) {
         match self {
             Tone::Success => (theme::SUCCESS, theme::SUCCESS_SOFT),
+            Tone::Warn => (theme::WARN, theme::WARN_SOFT),
             Tone::Error => (theme::ERROR, theme::ERROR_SOFT),
         }
     }
@@ -354,6 +356,7 @@ pub enum NavIcon {
     Pack,
     Clean,
     Check,
+    Graph,
 }
 
 pub fn paint_icon(painter: &Painter, rect: Rect, icon: NavIcon, color: Color32) {
@@ -414,6 +417,19 @@ pub fn paint_icon(painter: &Painter, rect: Rect, icon: NavIcon, color: Color32) 
             let second = Pos2::new(x + w * 0.88, y + h * 0.24);
             painter.line_segment([first, elbow], thick);
             painter.line_segment([elbow, second], thick);
+        }
+        NavIcon::Graph => {
+            let top = Pos2::new(x + w * 0.5, y + h * 0.18);
+            let left = Pos2::new(x + w * 0.16, y + h * 0.8);
+            let right = Pos2::new(x + w * 0.84, y + h * 0.8);
+            let line = Stroke::new((w * 0.08).clamp(1.2, 1.8), color);
+            painter.line_segment([top, left], line);
+            painter.line_segment([top, right], line);
+            painter.line_segment([left, right], line);
+            let r = (w * 0.13).clamp(1.8, 2.8);
+            painter.circle_filled(top, r, color);
+            painter.circle_filled(left, r, color);
+            painter.circle_filled(right, r, color);
         }
     }
 }
@@ -714,5 +730,33 @@ pub fn code_snippet(ui: &mut Ui, code: &str) {
                 )
                 .selectable(true),
             );
+        });
+}
+
+/// Bordered, scrollable monospace output panel used by the Graph and Check tabs.
+pub fn code_panel(ui: &mut Ui, id_salt: &str, height: f32, text: &str) {
+    let height = height.max(120.0);
+    Frame::new()
+        .fill(theme::BG)
+        .stroke(Stroke::new(1.0, theme::BORDER))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::same(10))
+        .show(ui, |ui| {
+            ui.set_min_width((ui.available_width() - 2.0).max(0.0));
+            ui.set_min_height((height - 26.0).max(60.0));
+            egui::ScrollArea::both()
+                .id_salt(id_salt)
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.add(
+                        Label::new(
+                            RichText::new(text)
+                                .font(egui::FontId::new(12.0, egui::FontFamily::Monospace))
+                                .color(theme::TEXT),
+                        )
+                        .selectable(true)
+                        .extend(),
+                    );
+                });
         });
 }

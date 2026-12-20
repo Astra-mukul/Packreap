@@ -49,7 +49,9 @@ pub fn scan_artifacts_with_excludes(
         .ignore(false)
         .parents(false)
         .filter_entry(move |entry| {
-            if entry.file_name() == std::ffi::OsStr::new(".git") {
+            if entry.file_name() == std::ffi::OsStr::new(".git")
+                || entry.file_name() == std::ffi::OsStr::new(".packreap")
+            {
                 return false;
             }
             let is_dir = entry.file_type().map(|t| t.is_dir()).unwrap_or(false);

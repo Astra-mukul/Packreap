@@ -1,0 +1,30 @@
+[package]
+name = "packreap-graph-daemon"
+description = "Background file watcher, hot cache, and IPC server for Packreap Graph"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+name = "packreap_graph_daemon"
+path = "src/lib.rs"
+
+[dependencies]
+anyhow.workspace = true
+blake3.workspace = true
+interprocess.workspace = true
+packreap-graph-core.workspace = true
+notify.workspace = true
+notify-debouncer-mini.workspace = true
+parking_lot.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

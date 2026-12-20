@@ -1,6 +1,9 @@
+pub mod check;
 pub mod cleaner;
 pub mod cli;
 pub mod compressor;
+pub mod graph;
+pub mod mcp;
 pub mod paths;
 pub mod scanner;
 pub mod security;

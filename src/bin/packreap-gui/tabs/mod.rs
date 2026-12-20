@@ -1,93 +1,61 @@
+pub mod check;
+pub mod clean;
+pub mod graph;
 pub mod pack;
 
-use eframe::egui::{Label, Ui};
+use std::path::{Path, PathBuf};
 
-use crate::{theme, widgets};
+use packreap::paths::display_path;
 
-fn placeholder_chips(ui: &mut Ui, chips: &[&str]) {
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 8.0;
-        for text in chips {
-            widgets::chip(ui, text, theme::MUTED, theme::SURFACE_SOFT);
-        }
-    });
+/// Initial source folder shown by tabs that start from the process directory.
+pub(crate) fn initial_root_input() -> String {
+    std::env::current_dir()
+        .map(|dir| display_path(&dir.canonicalize().unwrap_or(dir)))
+        .unwrap_or_default()
 }
 
-pub fn clean_placeholder(ui: &mut Ui) {
-    widgets::card_fill(ui, |ui| {
-        let height = ui.available_height();
-        ui.vertical_centered(|ui| {
-            ui.add_space((height * 0.14).clamp(24.0, 104.0));
-            widgets::icon_badge(ui, 76.0, widgets::NavIcon::Clean);
-            ui.add_space(14.0);
-            widgets::chip(ui, "COMING SOON", theme::WARN, theme::WARN_SOFT);
-            ui.add_space(8.0);
-            ui.add(Label::new(widgets::bold(
-                "Clean workspace",
-                22.0,
-                theme::TEXT,
-            )));
-            ui.add_space(6.0);
-            ui.add(Label::new(widgets::regular(
-                "Review build artifacts and reclaim disk space without leaving this window.",
-                13.0,
-                theme::MUTED,
-            )));
-            ui.add(Label::new(widgets::regular(
-                "The cleaner already ships in the CLI, with safe dry-runs and recovery",
-                13.0,
-                theme::MUTED,
-            )));
-            ui.add(Label::new(widgets::regular(
-                "through the operating system trash.",
-                13.0,
-                theme::MUTED,
-            )));
-            ui.add_space(18.0);
-            widgets::code_snippet(ui, "packreap clean . --dry-run");
-            ui.add_space(14.0);
-            placeholder_chips(
-                ui,
-                &["Dry-run preview", "Trash by default", "Age & glob filters"],
-            );
-        });
-    });
+/// Validate a folder input and return its canonical path.
+pub(crate) fn validate_root(input: &str) -> Result<PathBuf, String> {
+    if input.is_empty() {
+        return Err("Choose a source folder first.".to_string());
+    }
+    let path = Path::new(input);
+    if !path.exists() {
+        return Err(format!("Source folder does not exist: {input}"));
+    }
+    if !path.is_dir() {
+        return Err(format!("Source path is not a folder: {input}"));
+    }
+    path.canonicalize()
+        .map_err(|error| format!("Could not open {input}: {error}"))
 }
 
-pub fn check_placeholder(ui: &mut Ui) {
-    widgets::card_fill(ui, |ui| {
-        let height = ui.available_height();
-        ui.vertical_centered(|ui| {
-            ui.add_space((height * 0.14).clamp(24.0, 104.0));
-            widgets::icon_badge(ui, 76.0, widgets::NavIcon::Check);
-            ui.add_space(14.0);
-            widgets::chip(ui, "PLANNED", theme::ACCENT, theme::ACCENT_SOFT);
-            ui.add_space(8.0);
-            ui.add(Label::new(widgets::bold(
-                "Pre-flight check",
-                22.0,
-                theme::TEXT,
-            )));
-            ui.add_space(6.0);
-            ui.add(Label::new(widgets::regular(
-                "A single review screen to confirm a repository is packed, redacted,",
-                13.0,
-                theme::MUTED,
-            )));
-            ui.add(Label::new(widgets::regular(
-                "and ready to share with an AI assistant is planned for a future release.",
-                13.0,
-                theme::MUTED,
-            )));
-            ui.add(Label::new(widgets::regular(
-                "It is not part of this build — use the trusted Pack tab for now.",
-                13.0,
-                theme::MUTED,
-            )));
-            ui.add_space(18.0);
-            widgets::code_snippet(ui, "packreap pack . --stats");
-            ui.add_space(14.0);
-            placeholder_chips(ui, &["Secret review", "Budget guard", "Share-ready"]);
-        });
-    });
+/// Split comma, semicolon, or newline separated globs into trimmed entries.
+pub(crate) fn parse_globs(input: &str) -> Vec<String> {
+    input
+        .split([',', ';', '\n', '\r'])
+        .map(str::trim)
+        .filter(|item| !item.is_empty())
+        .map(ToOwned::to_owned)
+        .collect()
+}
+
+/// Folder name for compact labels, falling back to the trimmed path.
+pub(crate) fn folder_label(input: &str) -> String {
+    Path::new(input.trim())
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| "repository".to_string())
+}
+
+/// Accept a dropped file or folder and return its directory.
+pub(crate) fn dropped_directory(path: &Path) -> Option<PathBuf> {
+    if path.is_dir() {
+        Some(path.to_path_buf())
+    } else if path.is_file() {
+        path.parent().map(Path::to_path_buf)
+    } else {
+        None
+    }
 }

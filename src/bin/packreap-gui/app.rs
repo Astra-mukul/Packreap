@@ -1,6 +1,6 @@
 use eframe::egui::{self, Align, CornerRadius, Label, Layout, Margin, Sense, Stroke, Ui, Vec2};
 
-use crate::tabs::{self, pack::PackTab};
+use crate::tabs::{check::CheckTab, clean::CleanTab, graph::GraphTab, pack::PackTab};
 use crate::theme;
 use crate::widgets::{self, NavIcon};
 
@@ -9,11 +9,15 @@ enum Tab {
     Pack,
     Clean,
     Check,
+    Graph,
 }
 
 pub struct PackreapApp {
     tab: Tab,
     pack: PackTab,
+    clean: CleanTab,
+    check: CheckTab,
+    graph: GraphTab,
 }
 
 impl PackreapApp {
@@ -22,6 +26,9 @@ impl PackreapApp {
         Self {
             tab: Tab::Pack,
             pack: PackTab::new(),
+            clean: CleanTab::new(),
+            check: CheckTab::new(),
+            graph: GraphTab::new(),
         }
     }
 
@@ -41,7 +48,7 @@ impl PackreapApp {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 ui.add(Label::new(widgets::bold("Packreap", 19.0, theme::TEXT)));
                 ui.add(Label::new(widgets::regular(
-                    "Local context packer for AI coding agents",
+                    "Local context toolkit for AI coding agents",
                     11.0,
                     theme::MUTED,
                 )));
@@ -78,14 +85,21 @@ impl PackreapApp {
                 NavIcon::Clean,
                 "Clean",
                 "Clean build artifacts",
-                Some("Soon"),
+                None,
             ),
             (
                 Tab::Check,
                 NavIcon::Check,
                 "Check",
-                "Pre-flight review",
-                Some("Soon"),
+                "Pre-flight audit",
+                None,
+            ),
+            (
+                Tab::Graph,
+                NavIcon::Graph,
+                "Graph",
+                "Code graph & MCP",
+                None,
             ),
         ];
         for (tab, icon, title, caption, badge) in items {
@@ -126,7 +140,15 @@ fn offline_chip(ui: &mut Ui) {
 impl eframe::App for PackreapApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.pack.poll(ctx);
-        self.pack.handle_dropped(ctx);
+        self.clean.poll(ctx);
+        self.check.poll(ctx);
+        self.graph.poll(ctx);
+        match self.tab {
+            Tab::Pack => self.pack.handle_dropped(ctx),
+            Tab::Clean => self.clean.handle_dropped(ctx),
+            Tab::Check => self.check.handle_dropped(ctx),
+            Tab::Graph => self.graph.handle_dropped(ctx),
+        }
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
@@ -153,8 +175,9 @@ impl eframe::App for PackreapApp {
             .frame(theme::central_frame())
             .show(ui, |ui| match tab {
                 Tab::Pack => self.pack.show(ui, &ctx),
-                Tab::Clean => tabs::clean_placeholder(ui),
-                Tab::Check => tabs::check_placeholder(ui),
+                Tab::Clean => self.clean.show(ui, &ctx),
+                Tab::Check => self.check.show(ui, &ctx),
+                Tab::Graph => self.graph.show(ui, &ctx),
             });
 
         // Crisp one-pixel separators between the chrome and the content area.

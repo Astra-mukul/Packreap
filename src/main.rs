@@ -4,15 +4,25 @@ use std::time::Instant;
 
 use clap::Parser;
 
-use packreap::cli::{CleanArgs, Cli, Commands, PackArgs};
+use packreap::cli::{CheckArgs, CleanArgs, Cli, Commands, GraphArgs, PackArgs};
 use packreap::paths::display_path;
-use packreap::{cleaner, compressor};
+use packreap::{check, cleaner, compressor, graph, mcp};
 
 fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
     match cli.command {
         Commands::Clean(args) => run_clean(args),
         Commands::Pack(args) => run_pack(args),
+        Commands::Check(args) => {
+            let passed = run_check(args)?;
+            if !passed {
+                let _ = std::io::stdout().flush();
+                std::process::exit(1);
+            }
+            Ok(())
+        }
+        Commands::Graph(GraphArgs { globals, command }) => graph::run_graph(globals, command),
+        Commands::Mcp(args) => mcp::run_mcp(args),
     }
 }
 
@@ -324,6 +334,147 @@ fn run_pack(args: PackArgs) -> anyhow::Result<()> {
     }
 
     Ok(())
+}
+
+fn run_check(args: CheckArgs) -> anyhow::Result<bool> {
+    let root = validate_root(&args.path)?;
+    let style = Style::detect(args.json);
+    let opts = check::CheckOptions {
+        max_file_bytes: args.max_file_size,
+        include: args.include,
+        exclude: args.exclude,
+    };
+    let report = check::run_check(&root, &opts)?;
+
+    if args.json {
+        let json = serde_json::to_string_pretty(&report)?;
+        println!("{json}");
+    } else {
+        println!("{}", style.paint("1;36", "packreap check"));
+        println!("  root: {}", display_path(&root));
+        let status_code = match report.status {
+            check::CheckStatus::Ready => "32",
+            check::CheckStatus::Review => "33",
+            check::CheckStatus::Blocked => "31",
+        };
+        println!(
+            "  status: {}",
+            style.paint(status_code, &report.status.label().to_uppercase())
+        );
+        println!(
+            "  files scanned: {} (~{} tokens, {})",
+            group_digits(report.files_scanned as u64),
+            group_digits(report.input_tokens as u64),
+            humansize::format_size(report.input_bytes, humansize::DECIMAL)
+        );
+
+        if report.secret_count == 0 {
+            println!("  secrets: none detected");
+        } else {
+            let types = if report.secret_types.is_empty() {
+                String::new()
+            } else {
+                format!(" ({})", report.secret_types.join(", "))
+            };
+            println!(
+                "  {}",
+                style.paint(
+                    "31",
+                    &format!(
+                        "secrets: {} in {} file(s){}",
+                        report.secret_count,
+                        report.secret_files.len(),
+                        types
+                    )
+                )
+            );
+            println!();
+            println!("  {}", style.paint("2", "SECRET FINDINGS"));
+            for file in &report.secret_files {
+                for hit in &file.hits {
+                    println!("  {}:{}  {}", file.path, hit.line, hit.rule);
+                }
+            }
+        }
+
+        if report.artifact_count == 0 {
+            println!("  artifacts: none found");
+        } else {
+            println!(
+                "  artifacts: {} ({} reclaimable)",
+                report.artifact_count, report.artifact_bytes_human
+            );
+            for artifact in &report.artifacts {
+                println!(
+                    "  {}  {}  {}",
+                    artifact.size_human, artifact.kind, artifact.path
+                );
+            }
+        }
+
+        let skipped_total = report.skipped_binary
+            + report.skipped_lockfile
+            + report.skipped_minified
+            + report.skipped_oversized
+            + report.skipped_excluded
+            + report.skipped_unreadable;
+        if skipped_total > 0 {
+            println!();
+            println!("{}", style.paint("1;36", "skipped files"));
+            summary_row(
+                style,
+                "skipped binary",
+                &group_digits(report.skipped_binary as u64),
+            );
+            summary_row(
+                style,
+                "skipped lockfile",
+                &group_digits(report.skipped_lockfile as u64),
+            );
+            summary_row(
+                style,
+                "skipped minified",
+                &group_digits(report.skipped_minified as u64),
+            );
+            summary_row(
+                style,
+                "skipped oversized",
+                &group_digits(report.skipped_oversized as u64),
+            );
+            summary_row(
+                style,
+                "skipped excluded",
+                &group_digits(report.skipped_excluded as u64),
+            );
+            summary_row(
+                style,
+                "skipped unreadable",
+                &group_digits(report.skipped_unreadable as u64),
+            );
+        }
+
+        println!();
+        let message = match report.status {
+            check::CheckStatus::Ready => "repository is ready to pack and share",
+            check::CheckStatus::Review => "review cleanup warnings before sharing",
+            check::CheckStatus::Blocked => {
+                "secrets detected — redact or remove them before sharing"
+            }
+        };
+        println!("{}", style.paint(status_code, message));
+    }
+
+    let failed = (args.fail_on_secrets && report.secret_count > 0)
+        || (args.strict && report.status != check::CheckStatus::Ready);
+    if failed {
+        let reason = if report.secret_count > 0 {
+            format!("{} secret(s) detected", report.secret_count)
+        } else {
+            "repository is not ready (see warnings)".to_string()
+        };
+        eprintln!("packreap check failed: {reason}");
+    }
+    Ok(!failed)
 }
 
 fn copy_to_clipboard(text: &str) -> Result<(), String> {

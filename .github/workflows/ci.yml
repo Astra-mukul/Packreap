@@ -41,7 +41,15 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Run Clippy
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets -j 2 -- -D warnings
 
       - name: Run tests
-        run: cargo test --all-targets
+        run: cargo test --workspace --all-targets -j 2 -- --test-threads=2
+
+      - name: Run Clippy (GUI)
+        if: runner.os == 'Windows'
+        run: cargo clippy --all-targets --features gui -j 2 -- -D warnings
+
+      - name: Run tests (GUI)
+        if: runner.os == 'Windows'
+        run: cargo test --all-targets --features gui -j 2 -- --test-threads=2

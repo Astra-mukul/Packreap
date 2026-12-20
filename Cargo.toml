@@ -1,27 +1,97 @@
 [package]
 name = "packreap"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
-description = "Ultra-fast, low-memory pure-Rust CLI for packing secret-redacted AI context and safely cleaning build artifacts."
+description = "Ultra-fast, low-memory pure-Rust CLI and optional desktop GUI for packing secret-redacted AI context, auditing repositories, cleaning build artifacts, and indexing code graphs for AI agents."
+authors = ["Astra-mukul"]
+license = "MIT"
+repository = "https://github.com/Astra-mukul/Packreap"
+default-run = "packreap"
+
+[workspace]
+members = [
+    "crates/packreap-graph-core",
+    "crates/packreap-graph-daemon",
+    "crates/packreap-graph-mcp",
+]
+resolver = "2"
+
+[workspace.package]
+version = "0.3.0"
+edition = "2024"
+rust-version = "1.95"
+authors = ["Astra-mukul"]
+license = "MIT"
+repository = "https://github.com/Astra-mukul/Packreap"
+
+[workspace.dependencies]
+# In-workspace graph crates
+packreap-graph-core = { path = "crates/packreap-graph-core" }
+packreap-graph-daemon = { path = "crates/packreap-graph-daemon" }
+packreap-graph-mcp = { path = "crates/packreap-graph-mcp" }
+
+# Shared runtime / CLI
+anyhow = "1.0"
+clap = { version = "4.6", features = ["derive", "env"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+tokio = { version = "1.54", features = [
+    "io-std",
+    "io-util",
+    "macros",
+    "net",
+    "process",
+    "rt-multi-thread",
+    "signal",
+    "sync",
+    "time",
+] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+
+# Code-graph engine
+blake3 = "1.8"
+parking_lot = "0.13"
+rusqlite = { version = "0.44", features = ["bundled"] }
+tree-sitter = "0.27"
+tree-sitter-python = "0.25"
+tree-sitter-rust = "0.24"
+tree-sitter-typescript = "0.23"
+walkdir = "3.1"
+
+# Graph daemon / IPC
+interprocess = { version = "2.4", features = ["tokio"] }
+notify = "9.0"
+notify-debouncer-mini = { version = "0.8", default-features = false, features = ["tokio"] }
+
+# Development / test utilities
+tempfile = "3.14"
 
 [features]
 default = []
 gui = ["dep:eframe", "dep:egui_extras", "dep:rfd"]
 
 [dependencies]
-anyhow = "1.0"
+anyhow = { workspace = true }
 arboard = "3.4"
-clap = { version = "4.6", features = ["derive"] }
+clap = { workspace = true }
 eframe = { version = "0.38", optional = true, default-features = false, features = ["clipboard", "default_fonts", "glow", "wayland", "x11"] }
 egui_extras = { version = "0.38", optional = true, default-features = false }
 globset = "0.4"
 humansize = "2.1"
 ignore = "0.4"
+packreap-graph-core = { workspace = true }
+packreap-graph-daemon = { workspace = true }
+packreap-graph-mcp = { workspace = true }
 rayon = "1.10"
 regex-lite = "0.1"
 rfd = { version = "0.18", optional = true }
-serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
 trash = "5.2"
 
 [[bin]]
@@ -34,7 +104,7 @@ path = "src/bin/packreap-gui/main.rs"
 required-features = ["gui"]
 
 [dev-dependencies]
-tempfile = "3.14"
+tempfile = { workspace = true }
 
 [profile.dev]
 opt-level = 0

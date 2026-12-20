@@ -141,11 +141,85 @@ pub struct RedactResult {
     pub types: Vec<&'static str>,
 }
 
+/// Summary of detected secrets without building a redacted copy.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct SecretScan {
+    pub count: usize,
+    pub types: Vec<&'static str>,
+}
+
+/// A single secret match location without exposing the matched value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SecretHit {
+    pub rule: &'static str,
+    /// 1-based line number where the match starts.
+    pub line: u32,
+}
+
 impl Redactor {
     pub fn new() -> Self {
         Self {
             rules: compiled_rules(),
         }
+    }
+
+    /// Count secret matches without allocating replacement text. Used by the
+    /// `check` audit and MCP tools where only findings are needed.
+    pub fn scan(&self, text: &str) -> SecretScan {
+        let mut total = 0usize;
+        let mut types: Vec<&'static str> = Vec::new();
+
+        for rule in self.rules {
+            let count = if rule.env_style {
+                rule.re
+                    .captures_iter(text)
+                    .filter(|caps| caps.get(0).is_some() && caps.get(1).is_some())
+                    .count()
+            } else {
+                rule.re.find_iter(text).count()
+            };
+
+            if count > 0 {
+                total += count;
+                if !types.contains(&rule.name) {
+                    types.push(rule.name);
+                }
+            }
+        }
+
+        SecretScan {
+            count: total,
+            types,
+        }
+    }
+
+    /// Return line numbers and rule names for every secret match. The secret
+    /// value itself is never retained or copied.
+    pub fn hits(&self, text: &str) -> Vec<SecretHit> {
+        let mut hits: Vec<SecretHit> = Vec::new();
+        for rule in self.rules {
+            if rule.env_style {
+                for caps in rule.re.captures_iter(text) {
+                    if caps.get(0).is_some() && caps.get(1).is_some() {
+                        if let Some(full) = caps.get(0) {
+                            hits.push(SecretHit {
+                                rule: rule.name,
+                                line: line_number(text, full.start()),
+                            });
+                        }
+                    }
+                }
+            } else {
+                for m in rule.re.find_iter(text) {
+                    hits.push(SecretHit {
+                        rule: rule.name,
+                        line: line_number(text, m.start()),
+                    });
+                }
+            }
+        }
+        hits.sort_by_key(|hit| (hit.line, hit.rule));
+        hits
     }
 
     pub fn redact(&self, text: &str) -> RedactResult {
@@ -194,4 +268,13 @@ impl Default for Redactor {
     fn default() -> Self {
         Self::new()
     }
+}
+
+fn line_number(text: &str, byte_offset: usize) -> u32 {
+    let end = byte_offset.min(text.len());
+    let lines = text.as_bytes()[..end]
+        .iter()
+        .filter(|byte| **byte == b'\n')
+        .count();
+    u32::try_from(lines + 1).unwrap_or(u32::MAX)
 }
