@@ -320,6 +320,10 @@ mod tests {
         config.db_path = Some(dir.path().join("graph.db"));
         let state = DaemonState::new(config).expect("build daemon state");
 
+        // The daemon canonicalizes its root (macOS `/var` and Windows short
+        // paths resolve differently), and watcher events carry those canonical
+        // paths, so assert against the state's root rather than the temp path.
+        let root = state.root().to_path_buf();
         assert!(is_directory_event_affecting_index(
             &state,
             &root.join("src/nested")
