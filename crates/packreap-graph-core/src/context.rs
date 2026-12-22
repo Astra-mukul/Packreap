@@ -576,6 +576,13 @@ fn safe_join(root: &Path, relative: &str) -> Result<PathBuf, CoreError> {
         path: relative.to_string(),
         root: root.display().to_string(),
     };
+    if relative.starts_with('/')
+        || relative.starts_with('\\')
+        || Path::new(relative).is_absolute()
+        || has_windows_drive_prefix(relative)
+    {
+        return Err(outside());
+    }
     let mut joined = root.to_path_buf();
     let mut pushed = false;
     for segment in relative.split('/') {
@@ -600,6 +607,13 @@ fn safe_join(root: &Path, relative: &str) -> Result<PathBuf, CoreError> {
         )));
     }
     Ok(joined)
+}
+
+/// Detect `C:`-style drive prefixes on every platform so path validation is
+/// consistent even when the graph is queried from a non-Windows host.
+fn has_windows_drive_prefix(path: &str) -> bool {
+    let bytes = path.as_bytes();
+    bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
 }
 
 fn slice_lines(source: &str, start_line: u32, end_line: u32) -> String {
@@ -628,8 +642,12 @@ fn normalize_file_path(db: &GraphDb, file_path: &str) -> Result<String, CoreErro
     if as_path.is_absolute()
         && let Some(root) = db.root()?
     {
-        let root = strip_verbatim(&root);
-        let candidate = strip_verbatim(as_path);
+        let root = std::fs::canonicalize(&root)
+            .map(|path| strip_verbatim(&path))
+            .unwrap_or_else(|_| strip_verbatim(&root));
+        let candidate = std::fs::canonicalize(as_path)
+            .map(|path| strip_verbatim(&path))
+            .unwrap_or_else(|_| strip_verbatim(as_path));
         if let Ok(relative) = candidate.strip_prefix(&root) {
             let parts: Vec<String> = relative
                 .components()
@@ -754,6 +772,14 @@ mod tests {
         ));
         assert!(matches!(
             safe_join(root, "C:/Windows/system32"),
+            Err(CoreError::PathOutsideRoot { .. })
+        ));
+        assert!(matches!(
+            safe_join(root, "C:\\Windows\\system32"),
+            Err(CoreError::PathOutsideRoot { .. })
+        ));
+        assert!(matches!(
+            safe_join(root, "/etc/passwd"),
             Err(CoreError::PathOutsideRoot { .. })
         ));
         assert!(matches!(
